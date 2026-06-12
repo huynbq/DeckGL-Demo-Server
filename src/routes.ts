@@ -16,6 +16,11 @@ const updatePersonSchema = z
     message: 'At least one field is required'
   });
 
+const chunkQuerySchema = z.object({
+  afterId: z.coerce.bigint().nonnegative().optional(),
+  limit: z.coerce.number().int().positive().optional()
+});
+
 export const registerRoutes = async (app: FastifyInstance) => {
   app.get('/health', async () => ({ ok: true }));
 
@@ -27,6 +32,10 @@ export const registerRoutes = async (app: FastifyInstance) => {
       min_age: number | null;
       max_age: number | null;
       average_age: string | null;
+      west: number | null;
+      south: number | null;
+      east: number | null;
+      north: number | null;
     }>(`
       SELECT
         COUNT(*)::text AS total,
@@ -34,7 +43,11 @@ export const registerRoutes = async (app: FastifyInstance) => {
         COUNT(*) FILTER (WHERE gender = 1)::text AS female,
         MIN(age) AS min_age,
         MAX(age) AS max_age,
-        AVG(age)::text AS average_age
+        AVG(age)::text AS average_age,
+        MIN(longitude) AS west,
+        MIN(latitude) AS south,
+        MAX(longitude) AS east,
+        MAX(latitude) AS north
       FROM people
     `);
 
@@ -44,6 +57,12 @@ export const registerRoutes = async (app: FastifyInstance) => {
       format: PERSON_BINARY_FORMAT,
       recordSize: PERSON_RECORD_SIZE,
       coordinateSystem: 'EPSG:4326',
+      bounds: {
+        west: stats.west,
+        south: stats.south,
+        east: stats.east,
+        north: stats.north
+      },
       stats: {
         total: Number(stats.total),
         male: Number(stats.male),
@@ -82,6 +101,40 @@ export const registerRoutes = async (app: FastifyInstance) => {
       .header('x-binary-format', PERSON_BINARY_FORMAT)
       .header('x-record-size', PERSON_RECORD_SIZE.toString())
       .header('x-point-count', result.rows.length.toString())
+      .send(buffer);
+  });
+
+  app.get('/api/points/chunk', async (request, reply) => {
+    const parsed = chunkQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Invalid chunk query', details: parsed.error.flatten() });
+    }
+
+    const afterId = parsed.data.afterId ?? 0n;
+    const limit = Math.min(parsed.data.limit ?? config.defaultChunkPointLimit, config.maxChunkPointLimit);
+
+    const result = await pool.query<PersonRow>(
+      `
+        SELECT id, longitude, latitude, age, gender
+        FROM people
+        WHERE id > $1
+        ORDER BY id
+        LIMIT $2
+      `,
+      [afterId.toString(), limit]
+    );
+
+    const buffer = encodePeople(result.rows);
+    const nextAfterId = result.rows.length > 0 ? result.rows[result.rows.length - 1].id.toString() : afterId.toString();
+    const hasMore = result.rows.length === limit;
+
+    return reply
+      .header('content-type', 'application/octet-stream')
+      .header('x-binary-format', PERSON_BINARY_FORMAT)
+      .header('x-record-size', PERSON_RECORD_SIZE.toString())
+      .header('x-point-count', result.rows.length.toString())
+      .header('x-next-after-id', nextAfterId)
+      .header('x-has-more', hasMore.toString())
       .send(buffer);
   });
 

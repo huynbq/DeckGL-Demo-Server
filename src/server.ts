@@ -7,7 +7,8 @@ import { registerRoutes } from './routes.js';
 const app = Fastify({ logger: true });
 
 await app.register(cors, {
-  origin: true
+  origin: true,
+  exposedHeaders: ['x-binary-format', 'x-record-size', 'x-point-count', 'x-next-after-id', 'x-has-more']
 });
 
 await registerRoutes(app);

@@ -16,5 +16,7 @@ export const config = {
   port: numberFromEnv('PORT', 4000),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/vietnam_population',
   defaultPointLimit: numberFromEnv('DEFAULT_POINT_LIMIT', 200_000),
-  maxPointLimit: numberFromEnv('MAX_POINT_LIMIT', 1_000_000)
+  maxPointLimit: numberFromEnv('MAX_POINT_LIMIT', 1_000_000),
+  defaultChunkPointLimit: numberFromEnv('DEFAULT_CHUNK_POINT_LIMIT', 100_000),
+  maxChunkPointLimit: numberFromEnv('MAX_CHUNK_POINT_LIMIT', 200_000)
 };
